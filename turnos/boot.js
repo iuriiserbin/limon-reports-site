@@ -189,9 +189,9 @@
       const { data: u } = await sb.auth.getUser();
       const { data: me, error } = await sb.rpc('turnos_me');
       if (error) throw error;
-      if (!me) { started = false; await sb.auth.signOut(); $('lg-wait').hidden = true; showLogin(1); msg(tx('noaccess'), true); return; }
+      if (!me) { started = false; await sb.auth.signOut({ scope: 'local' }); $('lg-wait').hidden = true; showLogin(1); msg(tx('noaccess'), true); return; }
       const data = await loadPlan(me);
-      window.__T = Object.assign(data, { sb, me, kick, all, signOut: () => sb.auth.signOut().then(() => { try { localStorage.removeItem('ll_me'); } catch (e) { } location.reload(); }) });
+      window.__T = Object.assign(data, { sb, me, kick, all, signOut: () => sb.auth.signOut({ scope: 'local' }).then(() => { try { localStorage.removeItem('ll_me'); } catch (e) { } location.reload(); }) });
       try { if (!localStorage.getItem('ll3_lang')) localStorage.setItem('ll3_lang', me.lang || lang); } catch (e) { }
       const db = makeDb(me, u.user.id);
       window.claude = {
@@ -204,7 +204,7 @@
       };
       setInterval(() => { if (!document.hidden) Object.keys(subs).forEach(refresh); }, POLL_MS);
       document.addEventListener('visibilitychange', () => { if (!document.hidden) Object.keys(subs).forEach(refresh); });
-      const s = document.createElement('script'); s.src = 'app.js?v=202611152309';
+      const s = document.createElement('script'); s.src = 'app.js?v=202611291800';
       s.onload = () => { $('lg-wait').hidden = true; $('portal').hidden = false; };
       document.body.append(s);
     } catch (e) {
