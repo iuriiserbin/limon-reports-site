@@ -351,7 +351,7 @@ const isMgrOf=pk=>{const r=ROLE();return !!r&&(r.role==='admin'||(r.role==='mana
 const canSeePark=pk=>{const r=ROLE();return !!r&&(r.role==='admin'||r.park===pk)};
 const visiblePeople=()=>isMgrOf(S.park)?PP():PP().filter(p=>p.id===S.me);
 const decPeople=()=>visiblePeople().filter(p=>p.decl);
-function applyRole(){const r=S.role;if(!r||r.role==='admin')return;S.park=r.park;S.me=r.person&&PBY[r.person]?r.person:'';if(r.role==='employee'){S.emp=S.me;S.ruP=S.me}S.ruD=null;S.ruFor='';S.mgr=false}
+function applyRole(){const r=S.role;if(!r||r.role==='admin'||r.role==='accountant')return;S.park=r.park;S.me=r.person&&PBY[r.person]?r.person:'';if(r.role==='employee'){S.emp=S.me;S.ruP=S.me}S.ruD=null;S.ruFor='';S.mgr=false}
 function applyMgr(){const can=isMgrOf(S.park);$('mgrwrap').hidden=!can;if(!can&&S.mgr){S.mgr=false;$('mgr').checked=false}}
 function initAccess(db){
  if(S.owner){S.role={role:'admin',park:null,person:null};S.auth='ok';
@@ -359,7 +359,7 @@ function initAccess(db){
   db.collection('roles').onSnapshot(sn=>{const m={};sn.docs.forEach(d=>{m[d.id]=d.data()});S.roles=m;render()},()=>{});
   db.collection('requests').onSnapshot(sn=>{const m={};sn.docs.forEach(d=>{m[d.id]=d.data()});S.reqs=m;render()},()=>{});return}
  if(!S.uid){S.auth='ok';return}
- db.doc('roles/'+S.uid).onSnapshot(sn=>{const x=sn.exists?sn.data():null;S.role=x&&['employee','manager'].includes(x.role)&&x.park?x:null;S.auth='ok';if(S.role)applyRole();render()},()=>{S.auth='ok';render()});
+ db.doc('roles/'+S.uid).onSnapshot(sn=>{const x=sn.exists?sn.data():null;S.role=x&&((['employee','manager'].includes(x.role)&&x.park)||x.role==='accountant')?x:null;S.auth='ok';if(S.role)applyRole();render()},()=>{S.auth='ok';render()});
  db.doc('requests/'+S.uid).onSnapshot(sn=>{S.myReq=sn.exists?sn.data():null;if(!S.role)render()},()=>{})}
 /* ---------- екран без доступу ---------- */
 function renderGate(){document.documentElement.lang=S.lang==='uk'?'uk':'es';document.querySelectorAll('[data-i]').forEach(el=>{el.textContent=tr(el.dataset.i)});document.querySelectorAll('#lang button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.l===S.lang)));
@@ -419,7 +419,7 @@ async function pollReqs(){const{data,error}=await SB.from('turnos_requests').sel
 async function pollNotifs(){const{data,error}=await SB.from('turnos_notifications').select('id,kind,payload,created_at,read_at').order('created_at',{ascending:false}).limit(60);if(error)return;const g=JSON.stringify(data);if(g===S.notSig)return;S.notSig=g;S.notifs=data;renderBell()}
 async function pollMembers(){if(ME.role==='employee')return;const{data,error}=await SB.from('turnos_members').select('*').order('email');if(error)return;const g=JSON.stringify(data);if(g===S.memSig)return;S.memSig=g;S.members=data;render()}
 function startPortal(){$('acct-mail').textContent=ME.email;$('logout').onclick=()=>window.__T.signOut();$('bell').onclick=openBell;
- pollNotifs();pollMembers();pollPhone();pollWeather();pollOt();setInterval(()=>{if(!document.hidden){pollShifts();pollNotifs();pollMembers();pollPhone();pollWeather()}},20000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollShifts();pollNotifs();pollPhone();pollWeather()}})}
+ pollNotifs();pollMembers();pollPhone();pollWeather();pollOt();pollClose();setInterval(()=>{if(!document.hidden){pollShifts();pollNotifs();pollMembers();pollPhone();pollWeather();pollClose()}},20000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollShifts();pollNotifs();pollPhone();pollWeather();pollClose()}})}
 /* працівник не змінює графік напряму: заявка йде менеджеру */
 function claim(s,person,force){if(S.as){toast(tr('t_preview'));return}if(isMgrOf(s.pk))return _claim(s,person,force);return sendReq('take',s)}
 async function release(s){if(S.as){toast(tr('t_preview'));return}if(isMgrOf(s.pk))return _release(s);return sendReq('drop',s)}
@@ -514,9 +514,9 @@ function renderPhone(){const sec=$('sec-tel');if(!sec||!PLAN[S.park])return;cons
 /* ---------- доступи ---------- */
 function renderAccess(){if(S.view!=='accesos'||!isMgrOf(S.park))return;const key=S.park+S.lang+(isAdmin()?'a':'m');
  if(S.accKey!==key){S.accKey=key;const per=$('inv-person');per.replaceChildren(new Option(tr('choose'),''));PEOPLE.filter(p=>p.park===S.park&&!p.baja).forEach(p=>per.append(new Option(PN(p.id),p.id)));
-  const rol=$('inv-role');rol.replaceChildren(new Option(tr('role_employee'),'employee'));if(isAdmin())rol.append(new Option(tr('role_manager'),'manager'),new Option(tr('role_admin'),'admin'));
+  const rol=$('inv-role');rol.replaceChildren(new Option(tr('role_employee'),'employee'));if(isAdmin())rol.append(new Option(tr('role_manager'),'manager'),new Option(tr('role_admin'),'admin'),new Option(tr('role_accountant'),'accountant'));
   $('inv-park').textContent=PARKS[S.park]}
- const mem=S.members.filter(m=>m.park===S.park||(m.role==='admin'&&isAdmin()));const box=$('acc-list');box.replaceChildren();
+ const mem=S.members.filter(m=>m.park===S.park||(['admin','accountant'].includes(m.role)&&isAdmin()));const box=$('acc-list');box.replaceChildren();
  const t=document.createElement('table');t.className='dec accT';const hr=document.createElement('tr');[tr('inv_email'),tr('inv_person'),tr('acc_role'),tr('acc_state'),''].forEach(x=>{const th=document.createElement('th');th.textContent=x;hr.append(th)});t.append(hr);
  mem.forEach(m=>{const r=document.createElement('tr');const c=x=>{const td=document.createElement('td');td.textContent=x;return td};r.append(c(m.email),c(m.person&&PBY[m.person]?PN(m.person):'—'),c(tr('role_'+m.role)),c(tr(m.active?'acc_on':'acc_off')));
   const a=document.createElement('td');if(m.email!==ME.email&&(isAdmin()||m.role==='employee')){const b=document.createElement('button');b.type='button';b.textContent=tr(m.active?'acc_disable':'acc_enable');b.onclick=async()=>{try{await rpc('turnos_set_active',{p_email:m.email,p_active:!m.active});S.memSig='';await pollMembers()}catch(e){toast(rpcErr(e))}};a.append(b)}r.append(a);t.append(r)});
@@ -546,7 +546,7 @@ function applyShifts(rows){slotsAll.length=0;for(const pk of PARK_ORDER)PLAN[pk]
 applyShifts(window.__T.SHIFTS||[]);
 async function pollShifts(){try{await pollAbs();const rows=await window.__T.all('turnos_shifts');const g=JSON.stringify(rows)+JSON.stringify(S.abs);if(g===S.shSig)return;S.shSig=g;applyShifts(rows);render()}catch(e){}}
 async function pollWeather(){if(!isMgrOf(S.park))return;const{data,error}=await SB.from('turnos_weather').select('*').gte('d',TODAY).order('fetched_on');if(error)return;const g=JSON.stringify(data);if(g===S.wxSig)return;S.wxSig=g;const m={};(data||[]).forEach(r=>{m[r.park+r.d]=r});S.wx=m;renderWx();if(isMgrOf(S.park))renderGrid()}
-async function pollOt(){if(!isAdmin()||S.as)return;const[a,b]=await Promise.all([SB.from('turnos_settings').select('*'),SB.from('turnos_ot_adj').select('*')]);if(a.error||b.error)return;const r=(a.data||[]).find(x=>x.key==='overtime_rate');S.otRate=r?Number(r.value):null;const rp=(a.data||[]).find(x=>x.key==='overtime_rate_park');S.otRates=rp&&rp.value&&typeof rp.value==='object'?rp.value:{};const m={};(b.data||[]).forEach(x=>{m[x.person+x.month]=Number(x.abs_days)});S.otAdj=m;renderOt()}
+async function pollOt(){if(S.as)return;if(isAcct()){const b=await SB.from('turnos_ot_adj').select('*');if(b.error)return;const m={};(b.data||[]).forEach(x=>{m[x.person+x.month]=Number(x.abs_days)});S.otAdj=m;render();return}if(!isAdmin())return;const[a,b]=await Promise.all([SB.from('turnos_settings').select('*'),SB.from('turnos_ot_adj').select('*')]);if(a.error||b.error)return;const r=(a.data||[]).find(x=>x.key==='overtime_rate');S.otRate=r?Number(r.value):null;const rp=(a.data||[]).find(x=>x.key==='overtime_rate_park');S.otRates=rp&&rp.value&&typeof rp.value==='object'?rp.value:{};const m={};(b.data||[]).forEach(x=>{m[x.person+x.month]=Number(x.abs_days)});S.otAdj=m;renderOt()}
 const fieldPeople=()=>ACT().filter(p=>(!p.decl&&p.roles.some(r=>r!=='limp'))||(S.byP[p.id]||[]).some(s=>s.week===S.week));
 const setH=d=>d.slots.reduce((a,s)=>a+s.h,0);
 const shiftsOf=(d,pid)=>d.slots.filter(s=>S.claims[s.id].person===pid).sort((a,b)=>a.start.localeCompare(b.start));
@@ -619,7 +619,7 @@ function otPerson(p,month){const days=(PLAN[p.park]||{days:[]}).days.filter(d=>d
  const wdays=days.filter(d=>{const w=dd(d.d).getDay();return w>=1&&w<=5&&!d.fest});const wd=wdays.length;const absAuto=wdays.filter(d=>absOf(p.id,d.d)).length;const absMan=S.otAdj[p.id+month]||0;const abs=absAuto+absMan;
  const norm=p.per==='mes'?p.limit:p.limit/5*Math.max(0,wd-abs);return{hrs,norm,extra:Math.max(0,hrs-norm),wd,abs,absAuto,absMan,festH}}
 function renderOt(){const box=$('v-ot');if(!box||S.view!=='extra'||!isAdmin())return;if(!S.otMonth)S.otMonth=otMonths().slice(-1)[0];const rateOf=pk=>{const v=S.otRates&&S.otRates[pk];return v!=null?Number(v):S.otRate};const f=n=>n==null?'—':h(n);const money=x=>Math.round(x).toLocaleString('es-ES')+' €';const eur=(n,pk)=>{const r=rateOf(pk);return r==null?'—':money(n*r)};box.replaceChildren();
- const head=el('section','');head.style.display='grid';head.style.gap='8px';head.append(el('h2','',tr('ot_title')),el('p','muted',tr('ot_lede')));const bar=el('div','bar');bar.append(el('span','',tr('ot_rate')+':'));for(const pk of PARK_ORDER){const ri=document.createElement('input');ri.type='number';ri.min='0';ri.step='0.5';const r0=rateOf(pk);ri.value=r0==null?'':r0;ri.id='ot-rate-'+pk;ri.onchange=async()=>{const v=Number(ri.value);if(!(v>=0))return;const o=Object.assign({},S.otRates||{},{[pk]:v});const{error}=await SB.from('turnos_settings').upsert({key:'overtime_rate_park',value:o});if(error){toast(tr('t_fail'));return}S.otRates=o;renderOt()};const rl=el('label','ctl',PARKS[pk]+' ');rl.append(ri);bar.append(rl)}head.append(bar);box.append(head);
+ const head=el('section','');head.style.display='grid';head.style.gap='8px';head.append(el('h2','',tr('ot_title')),el('p','muted',tr('ot_lede')));const bar=el('div','bar');bar.append(el('span','',tr('ot_rate')+':'));for(const pk of PARK_ORDER){const ri=document.createElement('input');ri.type='number';ri.min='0';ri.step='0.5';const r0=rateOf(pk);ri.value=r0==null?'':r0;ri.id='ot-rate-'+pk;ri.onchange=async()=>{const v=Number(ri.value);if(!(v>=0))return;const o=Object.assign({},S.otRates||{},{[pk]:v});const{error}=await SB.from('turnos_settings').upsert({key:'overtime_rate_park',value:o});if(error){toast(tr('t_fail'));return}S.otRates=o;renderOt()};const rl=el('label','ctl',PARKS[pk]+' ');rl.append(ri);bar.append(rl)}head.append(bar);const cb=el('div','bar');PARK_ORDER.forEach(pk=>cb.append(el('span','muted',`${PARKS[pk]}: ${tr('co_st_'+mcState(pk))}`)));const xb=el('button','',tr('co_dl'));xb.type='button';xb.onclick=saveXlsx;cb.append(xb);head.append(cb);box.append(head);
  let grand=0,grandE=0;for(const pk of PARK_ORDER){const rows=PEOPLE.filter(p=>p.park===pk&&((p.limit!=null&&!p.baja)||(S.byP[p.id]||[]).some(s=>s.d.startsWith(S.otMonth)))).map(p=>[p,otPerson(p,S.otMonth)]);if(!rows.length)continue;const sec=el('section','');sec.style.display='grid';sec.style.gap='6px';sec.append(el('h3','',PARKS[pk]));const wrap=el('div','');wrap.style.overflowX='auto';const t=el('table','ot');const hr=document.createElement('tr');[tr('sh_person'),tr('ot_contract'),tr('ot_abs'),tr('ot_norm'),tr('ot_hours'),tr('ot_extra'),tr('ot_eur')].forEach(x=>hr.append(el('th','',x)));t.append(hr);let sE=0;
   rows.forEach(([p,r])=>{const q=document.createElement('tr');q.append(el('td','',PN(p.id)),el('td','n',p.limit==null?'—':`${p.limit} ${tr('hours')}/${p.per==='mes'?tr('ot_m'):tr('ot_w')}`));const c=el('td','n');if(p.limit!=null&&p.per!=='mes'){const inp=document.createElement('input');inp.type='number';inp.min='0';inp.step='1';inp.value=r.absMan||'';inp.setAttribute('aria-label',`${tr('ot_abs')} · ${PN(p.id)}`);inp.onchange=async()=>{const v=Math.max(0,Number(inp.value)||0);const{error}=await SB.from('turnos_ot_adj').upsert({person:p.id,month:S.otMonth,abs_days:v});if(error){toast(tr('t_fail'));return}S.otAdj[p.id+S.otMonth]=v;renderOt()};if(r.absAuto)c.append(el('span','muted',`${r.absAuto} + `));c.append(inp)}else c.textContent='—';q.append(c,el('td','n',f(r.norm)),el('td','n',f(r.hrs)+(r.festH?` · ${tr('ot_fest',{x:h(r.festH)})}`:'')),el('td','n'+(r.extra>0?' hot':''),r.extra>0?h(r.extra):'—'),el('td','n'+(r.extra>0?' hot':''),r.extra>0?eur(r.extra,pk):'—'));t.append(q);sE+=r.extra});
   const ft=document.createElement('tr');ft.className='tot';ft.append(el('td','',tr('ot_total')),el('td'),el('td'),el('td'),el('td'),el('td','n',h(sE)),el('td','n',eur(sE,pk)));t.append(ft);wrap.append(t);sec.append(wrap);box.append(sec);grand+=sE;const rp=rateOf(pk);if(rp!=null)grandE+=sE*rp}
@@ -635,7 +635,7 @@ function renderMine(){const box=$('v-mine');box.replaceChildren();const me=S.me&
  else{for(const d of days){const r=el('div','minerow day'+(d.d===TODAY?' today':''));r.append(el('span','d',fmtD(d.d)));const c=el('span','w');const ss=d.slots.slice().sort((x,y)=>x.start.localeCompare(y.start));if(!ss.length)c.append(el('div','muted',tr('mine_nobody')));ss.forEach(s=>{const q=el('div',S.claims[s.id].person===me?'me':'');q.append(el('span','',PN(S.claims[s.id].person)),el('span','t',`${s.start}–${s.end}`));c.append(q)});r.append(c);list.append(r)}box.append(list)}}
 /* ---------- збірка екрана ---------- */
 function renderView(){_renderView();$('v-req').hidden=true;$('v-hours').hidden=S.view!=='horas';$('v-ot').hidden=S.view!=='extra'||!isAdmin();$('vobtn').hidden=!isAdmin();if(S.view==='extra'&&!isAdmin())S.view='plan'}
-function render(){if(!ROLE()){renderGate();return}$('gate').hidden=true;$('app').hidden=false;reindex();const worker=!isMgrOf(S.park);if(!worker&&!S.wxOnce){S.wxOnce=true;pollWeather();pollOt()}document.body.classList.toggle('worker',worker);renderStatic();renderBell();if(worker){['v-plan','v-access','v-req','v-cost','v-emp','v-rules','v-ot','v-hours'].forEach(i=>{$(i).hidden=true});$('v-mine').hidden=false;$('bell').hidden=!S.notifs.some(n=>!n.read_at);renderMine();return}
+function render(){if(!ROLE()){renderGate();return}$('gate').hidden=true;$('app').hidden=false;reindex();document.body.classList.toggle('conta',isAcct());if(isAcct()){renderStatic();['v-plan','v-access','v-req','v-cost','v-emp','v-rules','v-ot','v-hours','v-mine'].forEach(i=>{$(i).hidden=true});$('v-conta').hidden=false;$('bell').hidden=true;if(!S.acOnce){S.acOnce=true;pollOt();pollClose()}renderConta();return}const worker=!isMgrOf(S.park);if(!worker&&!S.wxOnce){S.wxOnce=true;pollWeather();pollOt()}document.body.classList.toggle('worker',worker);renderStatic();renderBell();if(worker){['v-plan','v-access','v-req','v-cost','v-emp','v-rules','v-ot','v-hours'].forEach(i=>{$(i).hidden=true});$('v-mine').hidden=false;$('bell').hidden=!S.notifs.some(n=>!n.read_at);renderMine();return}
  $('v-mine').hidden=true;$('bell').hidden=false;applyMgr();renderView();renderWeeks();renderPeople();renderCov();renderGrid();renderDay();renderWx();renderDec();renderEmp();renderRules();renderCost();renderAccess();renderPhone();renderOt();renderHours();fillMonthSel($('month'));$('monthwrap').hidden=MONTHS.length<2;$('method').parentElement.hidden=true}
 /* ---------- PDF: файл формує браузер, дані нікуди не надсилаються; бібліотека вантажиться лише після натискання ---------- */
 const PDF_LIB=[['https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.10/pdfmake.min.js','sha384-vseuUuO/VRMn00lXYd5m/Pk4l/7RjMqhXGf6G0RALy+On0txYb39dQsUQDAd7q5L'],['https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.10/vfs_fonts.min.js','sha384-nXUiXap6sIVQQCtbYdJPsTOTJwv3rZjOdv8Ckh+3udRCVp3YLpdgHnjpPHD/LaC0']];
@@ -684,7 +684,7 @@ function normOf(p){if(!p||p.limit==null)return null;if(p.per==='mes')return p.li
  const wd=days.filter(d=>{const w=dd(d.d).getDay();return w>=1&&w<=5&&!d.fest});const abs=wd.filter(d=>absOf(p.id,d.d)).length+(S.otAdj[p.id+MONTH]||0);return p.limit/5*Math.max(0,wd.length-abs)}
 const weekH=id=>WEEKS.map((_,w)=>hoursOf(id,{week:w,contract:true}));
 const diffTd=(sum,n)=>{if(n==null)return el('td','n muted','—');const x=sum-n;return el('td','n'+(x>0.05?' hot':''),Math.abs(x)<0.05?'0':(x>0?'+':'−')+h(Math.abs(x)))};
-function renderHours(){const box=$('v-hours');if(!box||S.view!=='horas')return;box.replaceChildren();box.append(el('h2','',tr('hr_title',{m:monthLabel(MONTH,false)})),el('p','muted',tr('hr_lede')));
+function renderHours(){const box=$('v-hours');if(!box||S.view!=='horas')return;box.replaceChildren();box.append(el('h2','',tr('hr_title',{m:monthLabel(MONTH,false)})),el('p','muted',tr('hr_lede')));if(isMgrOf(S.park))box.append(closeBar(S.park));
  const ids=[...new Set([...ACT().map(p=>p.id),...PP().filter(p=>(S.byP[p.id]||[]).length).map(p=>p.id)])];
  const wrap=el('div','');wrap.style.overflowX='auto';const t=el('table','ot');const hr=document.createElement('tr');
  [tr('sh_person'),...WEEKS.map((_,w)=>weekLabel(weekDays(w))),tr('hr_total'),tr('hr_norm'),tr('hr_diff')].forEach((x,i)=>hr.append(el('th',i?'n':'',x)));t.append(hr);
@@ -701,6 +701,74 @@ const hr=document.createElement('tr');hr.append(el('th','',tr('hr_week')),el('th
  [[tr('hr_total'),h(sum)],[tr('hr_norm'),n==null?tr('hr_none'):h(n)]].forEach(([a,b])=>{const q=document.createElement('tr');q.append(el('th','',a),el('th','n',b));t.append(q)});
  if(n!=null){const q=document.createElement('tr');q.append(el('th','',tr('hr_diff')));const d=diffTd(sum,n);q.append(d);t.append(q)}
  box.append(t);return box}
+/* ---------- бухгалтер і закриття місяця (29.11.2026) ----------
+   Власник: бухгалтер вивантажує по кожному працівнику відпрацьовані години й години понад норму; лише зміни (без телефонії
+   й задекларованих годин). Наприкінці місяця менеджер парку виправляє графік на факт і закриває місяць (turnos_close_month);
+   правку змін, відсутностей чи поправок норми після закриття база рахує сама (late_edits), повторне закриття обнуляє.
+   Години — як у «Понаднормових» (otPerson): свято в будній день ×2, норма з контракту мінус відпустка й лікарняний.
+   Excel формує браузер (SheetJS з cdnjs, контрольна сума в build.py); дані нікуди не надсилаються, бібліотека вантажиться лише після натискання. */
+Object.assign(T.es,{role_accountant:'Contabilidad',err_bad_month:'Mes no válido.',
+ mc_open:'El mes está abierto. Cuando el horario ya tenga las horas reales, ciérralo para contabilidad.',mc_close:'Cerrar el mes',mc_closed:'✓ Mes cerrado el {d} ({by}).',mc_late:'⚠ {n} cambios después del cierre (el último, el {d}). Contabilidad ve este aviso.',mc_reclose:'Cerrar de nuevo',mc_reopen:'Reabrir',
+ mc_conf_t:'Cerrar {m} · {p}',mc_conf:'Contabilidad descargará las horas de este mes tal como están ahora. Si después cambias un turno o una ausencia, contabilidad verá el aviso.',mc_done:'Mes cerrado.',mc_reopened:'Mes reabierto.',
+ co_title:'Horas para contabilidad · {m}',co_lede:'Horas de turnos de cada persona según el horario de su parque, sin teléfono. Al final del mes cada gestor corrige el horario con las horas reales y cierra el mes. La norma sale del contrato: el límite semanal repartido entre los días laborables del mes, menos vacaciones y bajas. Un festivo entre semana cuenta doble.',
+ co_park:'Parque',co_state:'Estado del mes',co_closed:'Cerrado',co_late:'Cambios después del cierre',co_worked:'Horas trabajadas',co_fest:'De ellas, festivo entre semana',co_fest_day:'Festivo entre semana',co_counted:'Horas computadas (festivo ×2)',co_extra:'Por encima de la norma',co_wd:'Días laborables',
+ co_st_open:'Abierto',co_st_closed:'Cerrado',co_st_late:'Cerrado, con cambios',co_dl:'Descargar Excel',co_wait:'Preparando el Excel…',co_open_warn:'Sin cerrar: {l}. El Excel sale con las horas que hay ahora y lo indica.',co_all_closed:'Todos los parques han cerrado el mes.',
+ co_date:'Fecha',co_day:'Día',co_start:'Inicio',co_end:'Fin',co_abs_day:'Ausencia ese día',co_yes:'sí',co_by:'Cerrado por',co_last:'Último cambio',co_at:'Descargado el',co_month:'Mes',xs_sum:'Resumen',xs_day:'Por días',xs_state:'Estado'});
+Object.assign(T.uk,{role_accountant:'Бухгалтер',err_bad_month:'Неправильний місяць.',
+ mc_open:'Місяць відкритий. Коли в графіку вже фактичні години, закрийте його для бухгалтера.',mc_close:'Закрити місяць',mc_closed:'✓ Місяць закрито {d} ({by}).',mc_late:'⚠ Правок після закриття: {n} (остання {d}). Бухгалтер це бачить.',mc_reclose:'Закрити ще раз',mc_reopen:'Відкрити знову',
+ mc_conf_t:'Закрити {m} · {p}',mc_conf:'Бухгалтер вивантажить години цього місяця такими, як зараз. Якщо потім зміните зміну чи відсутність, бухгалтер побачить позначку.',mc_done:'Місяць закрито.',mc_reopened:'Місяць знову відкрито.',
+ co_title:'Години для бухгалтера · {m}',co_lede:'Години змін кожної людини за графіком її парку, без телефонії. Наприкінці місяця менеджер парку виправляє графік на фактичні години й закриває місяць. Норма — з контракту: тижневий ліміт, розкладений на робочі дні місяця, мінус відпустка й лікарняний. Свято в будній день рахується вдвічі.',
+ co_park:'Парк',co_state:'Стан місяця',co_closed:'Закрито',co_late:'Правок після закриття',co_worked:'Відпрацьовано годин',co_fest:'З них у свято в будній день',co_fest_day:'Свято в будній день',co_counted:'Зараховано (свято ×2)',co_extra:'Понад норму',co_wd:'Робочих днів',
+ co_st_open:'Відкрито',co_st_closed:'Закрито',co_st_late:'Закрито, є правки',co_dl:'Завантажити Excel',co_wait:'Готую Excel…',co_open_warn:'Не закрито: {l}. У файлі будуть години на зараз, і це позначено.',co_all_closed:'Усі парки закрили місяць.',
+ co_date:'Дата',co_day:'День',co_start:'Початок',co_end:'Кінець',co_abs_day:'Відсутність того дня',co_yes:'так',co_by:'Хто закрив',co_last:'Остання правка',co_at:'Вивантажено',co_month:'Місяць',xs_sum:'Разом',xs_day:'По днях',xs_state:'Стан'});
+function isAcct(){const r=ROLE();return !!r&&r.role==='accountant'}
+S.mclose={};S.mcSig='';
+const mcTime=ts=>ts?new Date(ts).toLocaleString(S.lang==='uk'?'uk-UA':'es-ES',{timeZone:'Europe/Madrid',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+async function pollClose(){if(ME.role==='employee')return;try{const{data,error}=await SB.from('turnos_month_close').select('*').eq('month',MONTH);if(error)return;const g=JSON.stringify(data);if(g===S.mcSig)return;S.mcSig=g;const m={};(data||[]).forEach(r=>{m[r.park]=r});S.mclose=m;render()}catch(e){}}
+const mcOf=pk=>(S.mclose||{})[pk]||null;
+const mcState=pk=>{const r=mcOf(pk);return !r?'open':r.late_edits>0?'late':'closed'};
+async function setClose(pk,close){if(S.as){toast(tr('t_preview'));return}try{await rpc('turnos_close_month',{p_park:pk,p_month:MONTH,p_close:close});S.mcSig='';await pollClose();toast(tr(close?'mc_done':'mc_reopened'))}catch(e){toast(rpcErr(e))}}
+function closeBar(pk){const r=mcOf(pk);const b=el('div','note mcbar'+(r&&r.late_edits>0?' off':''));const btn=(t,c,f)=>{const x=el('button',c,t);x.type='button';x.onclick=f;return x};
+ if(!r){b.append(el('span','',tr('mc_open')),btn(tr('mc_close'),'primary',()=>dialog(tr('mc_conf_t',{m:monthLabel(MONTH,false),p:PARKS[pk]}),[Pp(tr('mc_conf'))],[[tr('cancel'),'',null],[tr('mc_close'),'primary',()=>setClose(pk,true)]])));return b}
+ b.append(el('span','',tr('mc_closed',{d:mcTime(r.closed_at),by:r.closed_by||'—'})));
+ if(r.late_edits>0)b.append(el('span','',tr('mc_late',{n:r.late_edits,d:mcTime(r.last_late_at)})),btn(tr('mc_reclose'),'primary',()=>setClose(pk,true)));
+ b.append(btn(tr('mc_reopen'),'',()=>setClose(pk,false)));return b}
+const contractTxt=p=>p.limit==null?'—':`${h(p.limit)} ${tr('hours')}/${p.per==='mes'?tr('ot_m'):tr('ot_w')}`;
+function contaData(){const rows=[],parks=[];for(const pk of PARK_ORDER){let w=0,x=0;
+  for(const p of PEOPLE.filter(p=>p.park===pk&&((p.limit!=null&&!p.baja)||(S.byP[p.id]||[]).some(s=>s.d.startsWith(MONTH))))){const r=otPerson(p,MONTH);const worked=r.hrs-r.festH;w+=worked;x+=r.extra;rows.push({pk,p,r,worked})}
+  parks.push({pk,st:mcState(pk),mc:mcOf(pk),worked:w,extra:x})}return{rows,parks}}
+function contaDays(){const out=[];for(const s of slotsAll){const c=S.claims[s.id];if(!c||!c.person||s.role==='tel'||!s.d.startsWith(MONTH))continue;const x=dayIdx[s.pk+s.d];out.push({pk:(PBY[c.person]||{}).park||s.pk,pid:c.person,d:s.d,start:s.start,end:s.end,h:s.h,fest:festWd(x&&x[0]),abs:absOf(c.person,s.d)})}
+ const o=pk=>PARK_ORDER.indexOf(pk);out.sort((a,b)=>o(a.pk)-o(b.pk)||PN(a.pid).localeCompare(PN(b.pid))||a.d.localeCompare(b.d)||a.start.localeCompare(b.start));return out}
+function renderConta(){const box=$('v-conta');if(!box)return;box.replaceChildren();const{rows,parks}=contaData();
+ box.append(el('h2','',tr('co_title',{m:monthLabel(MONTH,false)})),el('p','muted',tr('co_lede')));
+ const bar=el('div','bar');if(MONTHS.length>1)bar.append(monthSel('month-conta'));const dl=el('button','primary',tr('co_dl'));dl.type='button';dl.onclick=saveXlsx;bar.append(dl);box.append(bar);
+ const open=parks.filter(x=>x.st==='open').map(x=>PARKS[x.pk]);box.append(el('p','note'+(open.length?' off':''),open.length?tr('co_open_warn',{l:open.join(', ')}):tr('co_all_closed')));
+ const tbl=(heads)=>{const t=el('table','ot');const hr=document.createElement('tr');heads.forEach((x,i)=>hr.append(el('th',i?'n':'',x)));t.append(hr);return t};
+ const wrap=el('div','');wrap.style.overflowX='auto';const t=tbl([tr('co_park'),tr('co_state'),tr('co_closed'),tr('co_late'),tr('co_worked'),tr('co_extra')]);
+ for(const x of parks){const q=document.createElement('tr');q.append(el('td','',PARKS[x.pk]),el('td','n'+(x.st!=='closed'?' hot':''),tr('co_st_'+x.st)),el('td','n',x.mc?mcTime(x.mc.closed_at):'—'),el('td','n',x.mc&&x.mc.late_edits?`${x.mc.late_edits} · ${mcTime(x.mc.last_late_at)}`:'—'),el('td','n',h(x.worked)),el('td','n',x.extra>0?h(x.extra):'—'));t.append(q)}
+ wrap.append(t);box.append(wrap);
+ for(const pk of PARK_ORDER){const rs=rows.filter(x=>x.pk===pk);if(!rs.length)continue;const sec=el('section','');sec.style.display='grid';sec.style.gap='6px';sec.append(el('h3','',`${PARKS[pk]} · ${tr('co_st_'+mcState(pk))}`));
+  const w2=el('div','');w2.style.overflowX='auto';const t2=tbl([tr('sh_person'),tr('ot_contract'),tr('ot_norm'),tr('co_worked'),tr('co_fest'),tr('co_counted'),tr('co_extra')]);
+  for(const{p,r,worked}of rs){const q=document.createElement('tr');q.append(el('td','',PN(p.id)),el('td','n',contractTxt(p)),el('td','n',r.norm==null?'—':h(r.norm)),el('td','n',h(worked)),el('td','n',r.festH?h(r.festH):'—'),el('td','n',h(r.hrs)),el('td','n'+(r.extra>0?' hot':''),r.extra>0?h(r.extra):'—'));t2.append(q)}
+  w2.append(t2);sec.append(w2);box.append(sec)}}
+const XLSX_URL='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',XLSX_SRI='sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw';
+let _xlsxLib=null;
+function loadXlsx(){if(!_xlsxLib){_xlsxLib=new Promise((ok,no)=>{const s=document.createElement('script');s.src=XLSX_URL;s.integrity=XLSX_SRI;s.crossOrigin='anonymous';s.onload=ok;s.onerror=no;document.head.append(s)});_xlsxLib.catch(()=>{_xlsxLib=null})}return _xlsxLib}
+const r2=x=>Math.round((Number(x)||0)*100)/100;
+const dmy=s=>`${s.slice(8,10)}/${s.slice(5,7)}/${s.slice(0,4)}`;
+async function saveXlsx(){if(S.xlBusy)return;S.xlBusy=true;toast(tr('co_wait'));
+ try{await loadXlsx();const{rows,parks}=contaData();const X=window.XLSX;const wb=X.utils.book_new();
+  const add=(aoa,name,cols,filter)=>{const ws=X.utils.aoa_to_sheet(aoa);ws['!cols']=cols.map(w=>({wch:w}));if(filter&&aoa.length>1)ws['!autofilter']={ref:X.utils.encode_range({s:{r:0,c:0},e:{r:aoa.length-1,c:aoa[0].length-1}})};X.utils.book_append_sheet(wb,ws,name)};
+  const sum=[[tr('co_month'),tr('co_park'),tr('co_state'),tr('sh_person'),tr('ot_contract'),tr('co_wd'),tr('ot_abs'),tr('ot_norm'),tr('co_worked'),tr('co_fest'),tr('co_counted'),tr('co_extra')]];
+  for(const{pk,p,r,worked}of rows)sum.push([MONTH,PARKS[pk],tr('co_st_'+mcState(pk)),PN(p.id),contractTxt(p),r.wd==null?'':r.wd,r.abs==null?'':r2(r.abs),r.norm==null?'':r2(r.norm),r2(worked),r2(r.festH),r2(r.hrs),r2(r.extra)]);
+  const days=[[tr('co_park'),tr('sh_person'),tr('co_date'),tr('co_day'),tr('co_start'),tr('co_end'),tr('ot_hours'),tr('co_fest_day'),tr('co_abs_day')]];
+  for(const x of contaDays())days.push([PARKS[x.pk],PN(x.pid),dmy(x.d),tr('dow')[(dd(x.d).getDay()+6)%7],x.start,x.end,r2(x.h),x.fest?tr('co_yes'):'',x.abs?tr('abs_'+x.abs):'']);
+  const state=[[tr('co_park'),tr('co_state'),tr('co_closed'),tr('co_by'),tr('co_late'),tr('co_last')]];
+  for(const x of parks)state.push([PARKS[x.pk],tr('co_st_'+x.st),x.mc?mcTime(x.mc.closed_at):'',x.mc?(x.mc.closed_by||''):'',x.mc?x.mc.late_edits:'',x.mc&&x.mc.last_late_at?mcTime(x.mc.last_late_at):'']);
+  state.push([],[tr('co_at'),mcTime(new Date().toISOString())]);
+  add(sum,tr('xs_sum'),[9,12,20,26,14,10,12,12,12,14,14,14],true);add(days,tr('xs_day'),[12,26,12,6,8,8,8,14,16],true);add(state,tr('xs_state'),[14,20,18,30,14,18],false);
+  X.writeFile(wb,`Horas_${MONTH}.xlsx`)}
+ catch(e){console.error(e);toast(tr('t_fail'))}finally{S.xlBusy=false}}
 
 render();
 (async()=>{const say=k=>{S.connMsg=k;$('conn').hidden=false;$('conn').textContent=tr(k)};
