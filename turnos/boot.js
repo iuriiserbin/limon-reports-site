@@ -18,10 +18,17 @@
       sent: 'Код надіслано на {e}. Якщо не бачите, перевірте спам.', wait: 'Завантаження…', resend: 'Надіслати ще раз',
       noaccess: 'Ця пошта не має доступу. Попросіть менеджера парку додати вас.', bad: 'Код неправильний або застарів.',
       fail: 'Не вдалося надіслати. Спробуйте ще раз за хвилину.', many: 'Забагато спроб. Зачекайте хвилину.', out: 'Вийти', loadfail: 'Не вдалося завантажити дані. Оновіть сторінку.'
+    },
+    ru: {   // 01.12.2026
+      title: 'Turnos Limón Loco', lede: 'Войдите через рабочую почту. Мы отправим 6-значный код.',
+      email: 'Ваша почта', send: 'Отправить код', code: '6-значный код', enter: 'Войти', back: 'Другая почта',
+      sent: 'Код отправлен на {e}. Если не видите, проверьте спам.', wait: 'Загрузка…', resend: 'Отправить ещё раз',
+      noaccess: 'У этой почты нет доступа. Попросите менеджера парка добавить вас.', bad: 'Код неверный или устарел.',
+      fail: 'Не удалось отправить. Попробуйте ещё раз через минуту.', many: 'Слишком много попыток. Подождите минуту.', out: 'Выйти', loadfail: 'Не удалось загрузить данные. Обновите страницу.'
     }
   };
   let lang = 'es';
-  try { lang = localStorage.getItem('ll3_lang') || ((navigator.language || '').startsWith('uk') ? 'uk' : 'es'); } catch (e) { }
+  try { lang = localStorage.getItem('ll3_lang') || (['uk', 'ru'].includes((navigator.language || '').slice(0, 2)) ? (navigator.language || '').slice(0, 2) : 'es'); } catch (e) { }
   if (!L[lang]) lang = 'es';
   const tx = (k, v) => (L[lang][k] || k).replace('{e}', v || '');
   const $ = id => document.getElementById(id);
@@ -102,7 +109,7 @@
       (PLAN[d.park] = PLAN[d.park] || { days: [], open: {} }).days.push(o); idx[d.park + d.d] = o;
     }
     for (const p of parties) { const o = idx[p.park + p.d]; if (o) (o.plist = o.plist || []).push({ t: p.t, k: p.kids, tipo: p.tipo, av: p.av }); }
-    const PEOPLE = ppl.map(p => ({ id: p.id, park: p.park, name: { es: p.name_es, uk: p.name_uk }, note: { es: p.note_es, uk: p.note_uk }, roles: p.roles, limit: p.limit_h === null ? null : Number(p.limit_h), per: p.per, ref: p.ref === null ? null : Number(p.ref), decl: p.decl, baja: p.baja }));
+    const PEOPLE = ppl.map(p => ({ id: p.id, park: p.park, name: { es: p.name_es, uk: p.name_uk, ru: p.name_uk }, note: { es: p.note_es, uk: p.note_uk, ru: p.note_uk }, roles: p.roles, limit: p.limit_h === null ? null : Number(p.limit_h), per: p.per, ref: p.ref === null ? null : Number(p.ref), decl: p.decl, baja: p.baja }));
     // порядок: перші парки порталу як були, далі нові — за довідником (r3-4: новий парк — рядок у dim_park, не правка коду)
     const order = [...['LL3', 'LL1', 'LL2'], ...names.map(n => n.park_id), ...Object.keys(PLAN).sort()]
       .filter((k, i, a) => PLAN[k] && a.indexOf(k) === i);
@@ -204,7 +211,7 @@
       };
       setInterval(() => { if (!document.hidden) Object.keys(subs).forEach(refresh); }, POLL_MS);
       document.addEventListener('visibilitychange', () => { if (!document.hidden) Object.keys(subs).forEach(refresh); });
-      const s = document.createElement('script'); s.src = 'app.js?v=202612011209';
+      const s = document.createElement('script'); s.src = 'app.js?v=202612011229';
       s.onload = () => { $('lg-wait').hidden = true; $('portal').hidden = false; };
       document.body.append(s);
     } catch (e) {
