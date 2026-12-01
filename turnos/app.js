@@ -35,7 +35,7 @@ function hoursOf(person,{week=null,month=null,contract=false}={}){let t=0;for(co
  if(week!==null){const dk=DK(week,person);if(S.declared[dk])t+=Number(S.declared[dk].hours)||0}
  if(month){for(let w=0;w<WEEKS.length;w++){const dk=DK(w,person);if(S.declared[dk])t+=Number(S.declared[dk].hours)||0}}
  return t}
-function limitInfo(p){if(p.per==='mes'||p.limit==null)return{used:hoursOf(p.id,{month:MONTH}),limit:p.per==='mes'?p.limit:null,per:'month'};return{used:hoursOf(p.id,{week:S.week,contract:true}),limit:p.limit,per:'week'}}
+function limitInfo(p){if(p.per==='mes'||p.limit==null)return{used:hoursOf(p.id,{month:MONTH})+telRowsOf(p.id,MONTH).reduce((t,r)=>t+telNet(r),0),limit:p.per==='mes'?p.limit:null,per:'month'};return{used:hoursOf(p.id,{week:S.week,contract:true})+telWeek(p.id,S.week),limit:p.limit,per:'week'}}   /* 01.12.2026: + телефонія */
 function toast(t){const x=$('toast');x.textContent=t;x.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>{x.hidden=true},2600)}
 function dialog(title,nodes,buttons){const d=$('dlg');$('dlg-t').textContent=title;$('dlg-b').replaceChildren(...nodes);const r=$('dlg-r');r.replaceChildren();
  for(const[lab,cls,fn]of buttons){const bt=document.createElement('button');bt.type='button';bt.textContent=lab;if(cls)bt.className=cls;bt.onclick=async()=>{d.close();if(fn)await fn()};r.append(bt)}
@@ -474,7 +474,7 @@ async function openBell(){const list=document.createElement('div');list.style.di
 Object.assign(S,{tel:[],telSig:'',telRates:{},telRSig:''});
 async function pollPhone(){const{data,error}=await SB.from('turnos_phone').select('*').order('d');if(error)return;const g=JSON.stringify(data);let ch=g!==S.telSig;if(ch){S.telSig=g;S.tel=data}
  if(ME.role==='admin'){const r=await SB.from('turnos_phone_rates').select('*');if(!r.error){const g2=JSON.stringify(r.data);if(g2!==S.telRSig){S.telRSig=g2;S.telRates=Object.fromEntries(r.data.map(x=>[x.person,Number(x.eur_h)]));ch=true}}}
- if(ch)renderPhone()}
+ if(ch){renderPhone();render()}}   // 01.12: телефонія входить у «Години» й бухгалтера — перемалювати їх, коли прийшли дані
 const telEdit=line=>isMgrOf(line)&&!S.as;
 function telLines(){const own=PARK_ORDER.filter(pk=>isMgrOf(pk));if(own.length)return own;return [...new Set(S.tel.map(r=>r.line))]}
 const telHM=t=>t.endsWith(':00')?String(Number(t.slice(0,2))):t;
@@ -613,11 +613,21 @@ function renderWx(){const box=$('sec-wx');if(!box)return;const ds=PLAN[S.park].d
  box.append(el('p','muted wxsrc',tr('wx_src')))}
 /* ---------- понаднормові: лише адміністратор, ставка лише в базі ---------- */
 const otMonths=()=>[...new Set(PLAN[PARK_ORDER[0]].days.map(d=>d.d.slice(0,7)))];
-function otPerson(p,month){const days=(PLAN[p.park]||{days:[]}).days.filter(d=>d.d.startsWith(month));let hrs=0,festH=0;
+/* ---------- телефонія в контракті (01.12.2026) ----------
+   Власник: «години по телефонії також рахуй як години в контракт». Рядок turnos_phone з людиною = її робочі години: у «Годинах»,
+   у бухгалтера (екран і Excel) і в понаднормових. Час, що збігається зі зміною цієї ж людини того ж дня, двічі не рахується;
+   свято в будній день ×2, як для змін (свято — за парком людини). */
+const telMin=t=>{const[a,b]=String(t||'00:00').slice(0,5).split(':').map(Number);return a*60+(b||0)};
+function telRowsOf(pid,month){return (S.tel||[]).filter(r=>r.person===pid&&(!month||r.d.startsWith(month)))}
+function telNet(r){const a=telMin(r.start_t),b=telMin(r.end_t);let ov=0;for(const s of (S.byP[r.person]||[]))if(s.d===r.d){const x=Math.max(a,telMin(s.start)),y=Math.min(b,telMin(s.end));if(y>x)ov+=y-x}return Math.max(0,Number(r.h)-ov/60)}
+function telDay(r){const p=PBY[r.person];return dayIdx[((p&&p.park)||r.line)+r.d]||dayIdx[r.line+r.d]}
+function telWeek(pid,w){let t=0;for(const r of telRowsOf(pid,MONTH)){const x=telDay(r);if(x&&wkOf(x[1])===w)t+=telNet(r)}return t}
+function otPerson(p,month){const days=(PLAN[p.park]||{days:[]}).days.filter(d=>d.d.startsWith(month));let hrs=0,festH=0,telH=0;
  for(const s of (S.byP[p.id]||[]).filter(s=>s.d.startsWith(month)&&s.role!=='tel')){const x=dayIdx[(s.pk||p.park)+s.d];const k=festWd(x&&x[0])?2:1;hrs+=s.h*k;if(k===2)festH+=s.h}
- if(p.limit==null)return{hrs,norm:null,extra:0,festH};
+ for(const r of telRowsOf(p.id,month)){const x=telDay(r);const k=festWd(x&&x[0])?2:1;const v=telNet(r);hrs+=v*k;telH+=v;if(k===2)festH+=v}
+ if(p.limit==null)return{hrs,norm:null,extra:0,festH,telH};
  const wdays=days.filter(d=>{const w=dd(d.d).getDay();return w>=1&&w<=5&&!d.fest});const wd=wdays.length;const absAuto=wdays.filter(d=>absOf(p.id,d.d)).length;const absMan=S.otAdj[p.id+month]||0;const abs=absAuto+absMan;
- const norm=p.per==='mes'?p.limit:p.limit/5*Math.max(0,wd-abs);return{hrs,norm,extra:Math.max(0,hrs-norm),wd,abs,absAuto,absMan,festH}}
+ const norm=p.per==='mes'?p.limit:p.limit/5*Math.max(0,wd-abs);return{hrs,norm,extra:Math.max(0,hrs-norm),wd,abs,absAuto,absMan,festH,telH}}
 function renderOt(){const box=$('v-ot');if(!box||S.view!=='extra'||!isAdmin())return;if(!S.otMonth)S.otMonth=otMonths().slice(-1)[0];const rateOf=pk=>{const v=S.otRates&&S.otRates[pk];return v!=null?Number(v):S.otRate};const f=n=>n==null?'—':h(n);const money=x=>Math.round(x).toLocaleString('es-ES')+' €';const eur=(n,pk)=>{const r=rateOf(pk);return r==null?'—':money(n*r)};box.replaceChildren();
  const head=el('section','');head.style.display='grid';head.style.gap='8px';head.append(el('h2','',tr('ot_title')),el('p','muted',tr('ot_lede')));const bar=el('div','bar');bar.append(el('span','',tr('ot_rate')+':'));for(const pk of PARK_ORDER){const ri=document.createElement('input');ri.type='number';ri.min='0';ri.step='0.5';const r0=rateOf(pk);ri.value=r0==null?'':r0;ri.id='ot-rate-'+pk;ri.onchange=async()=>{const v=Number(ri.value);if(!(v>=0))return;const o=Object.assign({},S.otRates||{},{[pk]:v});const{error}=await SB.from('turnos_settings').upsert({key:'overtime_rate_park',value:o});if(error){toast(tr('t_fail'));return}S.otRates=o;renderOt()};const rl=el('label','ctl',PARKS[pk]+' ');rl.append(ri);bar.append(rl)}head.append(bar);const cb=el('div','bar');PARK_ORDER.forEach(pk=>cb.append(el('span','muted',`${PARKS[pk]}: ${tr('co_st_'+mcState(pk))}`)));const xb=el('button','',tr('co_dl'));xb.type='button';xb.onclick=saveXlsx;cb.append(xb);head.append(cb);box.append(head);
  let grand=0,grandE=0;for(const pk of PARK_ORDER){const rows=PEOPLE.filter(p=>p.park===pk&&((p.limit!=null&&!p.baja)||(S.byP[p.id]||[]).some(s=>s.d.startsWith(S.otMonth)))).map(p=>[p,otPerson(p,S.otMonth)]);if(!rows.length)continue;const sec=el('section','');sec.style.display='grid';sec.style.gap='6px';sec.append(el('h3','',PARKS[pk]));const wrap=el('div','');wrap.style.overflowX='auto';const t=el('table','ot');const hr=document.createElement('tr');[tr('sh_person'),tr('ot_contract'),tr('ot_abs'),tr('ot_norm'),tr('ot_hours'),tr('ot_extra'),tr('ot_eur')].forEach(x=>hr.append(el('th','',x)));t.append(hr);let sE=0;
@@ -674,18 +684,18 @@ $('dlall').onclick=()=>{const l=ACT().filter(p=>(S.byP[p.id]||[]).length||(S.tel
    Місяць: сторінка показує один місяць, boot.js фільтрує дні. Перемикач пише ll_month у браузері й перезавантажує сторінку.
    «Години»: години змін за кожен тиждень місяця, разом і норма за контрактом (як у понаднормових: тижневий ліміт / 5 × будні
    місяця без свят мінус дні відпустки й лікарняного; місячний контракт — ліміт). Телефон не входить, задекларовані години входять. */
-Object.assign(T.es,{v_hours:'Horas',hours_tab:'Mis horas',month_lbl:'Mes',hr_title:'Horas de {m}',hr_lede:'Horas de turnos de cada semana del mes y el total, sin teléfono. La norma sale del contrato: el límite semanal repartido entre los días laborables del mes, menos vacaciones y bajas.',hr_week:'Semana',hr_total:'Total del mes',hr_norm:'Norma',hr_diff:'Diferencia',hr_park:'Todo el parque',hr_none:'sin contrato',hr_part:'Las semanas incompletas del principio y del final del mes cuentan solo los días de este mes.'});
-Object.assign(T.uk,{v_hours:'Години',hours_tab:'Мої години',month_lbl:'Місяць',hr_title:'Години за {m}',hr_lede:'Години змін за кожен тиждень місяця й разом, без телефону. Норма — з контракту: тижневий ліміт, розкладений на робочі дні місяця, мінус відпустка й лікарняний.',hr_week:'Тиждень',hr_total:'Разом за місяць',hr_norm:'Норма',hr_diff:'Різниця',hr_park:'Увесь парк',hr_none:'без контракту',hr_part:'Неповні тижні на початку й наприкінці місяця рахують лише дні цього місяця.'});
+Object.assign(T.es,{v_hours:'Horas',hours_tab:'Mis horas',month_lbl:'Mes',hr_title:'Horas de {m}',hr_lede:'Horas de turnos y de teléfono de cada semana del mes y el total. La norma sale del contrato: el límite semanal repartido entre los días laborables del mes, menos vacaciones y bajas.',hr_week:'Semana',hr_total:'Total del mes',hr_norm:'Norma',hr_diff:'Diferencia',hr_park:'Todo el parque',hr_none:'sin contrato',hr_part:'Las semanas incompletas del principio y del final del mes cuentan solo los días de este mes.'});
+Object.assign(T.uk,{v_hours:'Години',hours_tab:'Мої години',month_lbl:'Місяць',hr_title:'Години за {m}',hr_lede:'Години змін і телефонії за кожен тиждень місяця й разом. Норма — з контракту: тижневий ліміт, розкладений на робочі дні місяця, мінус відпустка й лікарняний.',hr_week:'Тиждень',hr_total:'Разом за місяць',hr_norm:'Норма',hr_diff:'Різниця',hr_park:'Увесь парк',hr_none:'без контракту',hr_part:'Неповні тижні на початку й наприкінці місяця рахують лише дні цього місяця.'});
 const monthLabel=(ym,cap=true)=>{const x=new Date(ym+'-15T12:00:00').toLocaleDateString(S.lang==='uk'?'uk-UA':'es-ES',{month:'long',year:'numeric'});return cap?x.charAt(0).toUpperCase()+x.slice(1):x};
 function switchMonth(ym){if(ym===MONTH)return;try{localStorage.setItem('ll_month',ym)}catch(e){}const u=new URL(location.href);if(!u.searchParams.has('m')){location.reload();return}u.searchParams.delete('m');location.replace(u.toString())}   // з #вкладкою replace на ту саму адресу не перезавантажує
 function fillMonthSel(sel){if(!sel)return sel;sel.replaceChildren(...MONTHS.map(m=>new Option(monthLabel(m),m)));sel.value=MONTH;sel.onchange=e=>switchMonth(e.target.value);sel.setAttribute('aria-label',tr('month_lbl'));return sel}
 function monthSel(id){const w=el('label','ctl');w.htmlFor=id;w.append(el('span','',tr('month_lbl')+' '));const s_=document.createElement('select');s_.id=id;w.append(fillMonthSel(s_));return w}
 function normOf(p){if(!p||p.limit==null)return null;if(p.per==='mes')return p.limit;const days=(PLAN[p.park]||PLAN[S.park]).days;
  const wd=days.filter(d=>{const w=dd(d.d).getDay();return w>=1&&w<=5&&!d.fest});const abs=wd.filter(d=>absOf(p.id,d.d)).length+(S.otAdj[p.id+MONTH]||0);return p.limit/5*Math.max(0,wd.length-abs)}
-const weekH=id=>WEEKS.map((_,w)=>hoursOf(id,{week:w,contract:true}));
+const weekH=id=>WEEKS.map((_,w)=>hoursOf(id,{week:w,contract:true})+telWeek(id,w));
 const diffTd=(sum,n)=>{if(n==null)return el('td','n muted','—');const x=sum-n;return el('td','n'+(x>0.05?' hot':''),Math.abs(x)<0.05?'0':(x>0?'+':'−')+h(Math.abs(x)))};
 function renderHours(){const box=$('v-hours');if(!box||S.view!=='horas')return;box.replaceChildren();box.append(el('h2','',tr('hr_title',{m:monthLabel(MONTH,false)})),el('p','muted',tr('hr_lede')));if(isMgrOf(S.park))box.append(closeBar(S.park));
- const ids=[...new Set([...ACT().map(p=>p.id),...PP().filter(p=>(S.byP[p.id]||[]).length).map(p=>p.id)])];
+ const ids=[...new Set([...ACT().map(p=>p.id),...PP().filter(p=>(S.byP[p.id]||[]).length||telRowsOf(p.id,MONTH).length).map(p=>p.id)])];
  const wrap=el('div','');wrap.style.overflowX='auto';const t=el('table','ot');const hr=document.createElement('tr');
  [tr('sh_person'),...WEEKS.map((_,w)=>weekLabel(weekDays(w))),tr('hr_total'),tr('hr_norm'),tr('hr_diff')].forEach((x,i)=>hr.append(el('th',i?'n':'',x)));t.append(hr);
  const tw=WEEKS.map(()=>0);let tt=0,tn=0;
@@ -702,25 +712,25 @@ const hr=document.createElement('tr');hr.append(el('th','',tr('hr_week')),el('th
  if(n!=null){const q=document.createElement('tr');q.append(el('th','',tr('hr_diff')));const d=diffTd(sum,n);q.append(d);t.append(q)}
  box.append(t);return box}
 /* ---------- бухгалтер і закриття місяця (29.11.2026) ----------
-   Власник: бухгалтер вивантажує по кожному працівнику відпрацьовані години й години понад норму; лише зміни (без телефонії
-   й задекларованих годин). Наприкінці місяця менеджер парку виправляє графік на факт і закриває місяць (turnos_close_month);
+   Власник: бухгалтер вивантажує по кожному працівнику відпрацьовані години й години понад норму; зміни й телефонія (з 01.12.2026, без
+   задекларованих годин). Наприкінці місяця менеджер парку виправляє графік на факт і закриває місяць (turnos_close_month);
    правку змін, відсутностей чи поправок норми після закриття база рахує сама (late_edits), повторне закриття обнуляє.
    Години — як у «Понаднормових» (otPerson): свято в будній день ×2, норма з контракту мінус відпустка й лікарняний.
    Excel формує браузер (SheetJS з cdnjs, контрольна сума в build.py); дані нікуди не надсилаються, бібліотека вантажиться лише після натискання. */
 Object.assign(T.es,{role_accountant:'Contabilidad',err_bad_month:'Mes no válido.',
  mc_open:'El mes está abierto. Cuando el horario ya tenga las horas reales, ciérralo para contabilidad.',mc_close:'Cerrar el mes',mc_closed:'✓ Mes cerrado el {d} ({by}).',mc_late:'⚠ {n} cambios después del cierre (el último, el {d}). Contabilidad ve este aviso.',mc_reclose:'Cerrar de nuevo',mc_reopen:'Reabrir',
  mc_conf_t:'Cerrar {m} · {p}',mc_conf:'Contabilidad descargará las horas de este mes tal como están ahora. Si después cambias un turno o una ausencia, contabilidad verá el aviso.',mc_done:'Mes cerrado.',mc_reopened:'Mes reabierto.',
- co_title:'Horas para contabilidad · {m}',co_lede:'Horas de turnos de cada persona según el horario de su parque, sin teléfono. Al final del mes cada gestor corrige el horario con las horas reales y cierra el mes. La norma sale del contrato: el límite semanal repartido entre los días laborables del mes, menos vacaciones y bajas. Un festivo entre semana cuenta doble.',
+ co_title:'Horas para contabilidad · {m}',co_lede:'Horas de turnos y de teléfono de cada persona según el horario de su parque. Al final del mes cada gestor corrige el horario con las horas reales y cierra el mes. La norma sale del contrato: el límite semanal repartido entre los días laborables del mes, menos vacaciones y bajas. Un festivo entre semana cuenta doble.',
  co_park:'Parque',co_state:'Estado del mes',co_closed:'Cerrado',co_late:'Cambios después del cierre',co_worked:'Horas trabajadas',co_fest:'De ellas, festivo entre semana',co_fest_day:'Festivo entre semana',co_counted:'Horas computadas (festivo ×2)',co_extra:'Por encima de la norma',co_wd:'Días laborables',
  co_st_open:'Abierto',co_st_closed:'Cerrado',co_st_late:'Cerrado, con cambios',co_dl:'Descargar Excel',co_wait:'Preparando el Excel…',co_open_warn:'Sin cerrar: {l}. El Excel sale con las horas que hay ahora y lo indica.',co_all_closed:'Todos los parques han cerrado el mes.',
- co_date:'Fecha',co_day:'Día',co_start:'Inicio',co_end:'Fin',co_abs_day:'Ausencia ese día',co_yes:'sí',co_by:'Cerrado por',co_last:'Último cambio',co_at:'Descargado el',co_month:'Mes',xs_sum:'Resumen',xs_day:'Por días',xs_state:'Estado'});
+ co_date:'Fecha',co_day:'Día',co_start:'Inicio',co_end:'Fin',co_abs_day:'Ausencia ese día',co_yes:'sí',co_by:'Cerrado por',co_last:'Último cambio',co_at:'Descargado el',co_month:'Mes',co_tel:'De ellas, teléfono',co_kind:'Tipo',co_kind_shift:'Turno',co_kind_tel:'Teléfono',co_hours:'Horas',xs_sum:'Resumen',xs_day:'Por días',xs_state:'Estado'});
 Object.assign(T.uk,{role_accountant:'Бухгалтер',err_bad_month:'Неправильний місяць.',
  mc_open:'Місяць відкритий. Коли в графіку вже фактичні години, закрийте його для бухгалтера.',mc_close:'Закрити місяць',mc_closed:'✓ Місяць закрито {d} ({by}).',mc_late:'⚠ Правок після закриття: {n} (остання {d}). Бухгалтер це бачить.',mc_reclose:'Закрити ще раз',mc_reopen:'Відкрити знову',
  mc_conf_t:'Закрити {m} · {p}',mc_conf:'Бухгалтер вивантажить години цього місяця такими, як зараз. Якщо потім зміните зміну чи відсутність, бухгалтер побачить позначку.',mc_done:'Місяць закрито.',mc_reopened:'Місяць знову відкрито.',
- co_title:'Години для бухгалтера · {m}',co_lede:'Години змін кожної людини за графіком її парку, без телефонії. Наприкінці місяця менеджер парку виправляє графік на фактичні години й закриває місяць. Норма — з контракту: тижневий ліміт, розкладений на робочі дні місяця, мінус відпустка й лікарняний. Свято в будній день рахується вдвічі.',
+ co_title:'Години для бухгалтера · {m}',co_lede:'Години змін і телефонії кожної людини за графіком її парку. Наприкінці місяця менеджер парку виправляє графік на фактичні години й закриває місяць. Норма — з контракту: тижневий ліміт, розкладений на робочі дні місяця, мінус відпустка й лікарняний. Свято в будній день рахується вдвічі.',
  co_park:'Парк',co_state:'Стан місяця',co_closed:'Закрито',co_late:'Правок після закриття',co_worked:'Відпрацьовано годин',co_fest:'З них у свято в будній день',co_fest_day:'Свято в будній день',co_counted:'Зараховано (свято ×2)',co_extra:'Понад норму',co_wd:'Робочих днів',
  co_st_open:'Відкрито',co_st_closed:'Закрито',co_st_late:'Закрито, є правки',co_dl:'Завантажити Excel',co_wait:'Готую Excel…',co_open_warn:'Не закрито: {l}. У файлі будуть години на зараз, і це позначено.',co_all_closed:'Усі парки закрили місяць.',
- co_date:'Дата',co_day:'День',co_start:'Початок',co_end:'Кінець',co_abs_day:'Відсутність того дня',co_yes:'так',co_by:'Хто закрив',co_last:'Остання правка',co_at:'Вивантажено',co_month:'Місяць',xs_sum:'Разом',xs_day:'По днях',xs_state:'Стан'});
+ co_date:'Дата',co_day:'День',co_start:'Початок',co_end:'Кінець',co_abs_day:'Відсутність того дня',co_yes:'так',co_by:'Хто закрив',co_last:'Остання правка',co_at:'Вивантажено',co_month:'Місяць',co_tel:'З них телефон',co_kind:'Тип',co_kind_shift:'Зміна',co_kind_tel:'Телефон',co_hours:'Години',xs_sum:'Разом',xs_day:'По днях',xs_state:'Стан'});
 function isAcct(){const r=ROLE();return !!r&&r.role==='accountant'}
 S.mclose={};S.mcSig='';
 const mcTime=ts=>ts?new Date(ts).toLocaleString(S.lang==='uk'?'uk-UA':'es-ES',{timeZone:'Europe/Madrid',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
@@ -735,9 +745,10 @@ function closeBar(pk){const r=mcOf(pk);const b=el('div','note mcbar'+(r&&r.late_
  b.append(btn(tr('mc_reopen'),'',()=>setClose(pk,false)));return b}
 const contractTxt=p=>p.limit==null?'—':`${h(p.limit)} ${tr('hours')}/${p.per==='mes'?tr('ot_m'):tr('ot_w')}`;
 function contaData(){const rows=[],parks=[];for(const pk of PARK_ORDER){let w=0,x=0;
-  for(const p of PEOPLE.filter(p=>p.park===pk&&((p.limit!=null&&!p.baja)||(S.byP[p.id]||[]).some(s=>s.d.startsWith(MONTH))))){const r=otPerson(p,MONTH);const worked=r.hrs-r.festH;w+=worked;x+=r.extra;rows.push({pk,p,r,worked})}
+  for(const p of PEOPLE.filter(p=>p.park===pk&&((p.limit!=null&&!p.baja)||(S.byP[p.id]||[]).some(s=>s.d.startsWith(MONTH))||telRowsOf(p.id,MONTH).length))){const r=otPerson(p,MONTH);const worked=r.hrs-r.festH;w+=worked;x+=r.extra;rows.push({pk,p,r,worked})}
   parks.push({pk,st:mcState(pk),mc:mcOf(pk),worked:w,extra:x})}return{rows,parks}}
-function contaDays(){const out=[];for(const s of slotsAll){const c=S.claims[s.id];if(!c||!c.person||s.role==='tel'||!s.d.startsWith(MONTH))continue;const x=dayIdx[s.pk+s.d];out.push({pk:(PBY[c.person]||{}).park||s.pk,pid:c.person,d:s.d,start:s.start,end:s.end,h:s.h,fest:festWd(x&&x[0]),abs:absOf(c.person,s.d)})}
+function contaDays(){const out=[];for(const s of slotsAll){const c=S.claims[s.id];if(!c||!c.person||s.role==='tel'||!s.d.startsWith(MONTH))continue;const x=dayIdx[s.pk+s.d];out.push({pk:(PBY[c.person]||{}).park||s.pk,pid:c.person,d:s.d,start:s.start,end:s.end,h:s.h,fest:festWd(x&&x[0]),abs:absOf(c.person,s.d),tel:false})}
+ for(const p of PEOPLE)for(const r of telRowsOf(p.id,MONTH)){const x=telDay(r);out.push({pk:p.park,pid:p.id,d:r.d,start:String(r.start_t).slice(0,5),end:String(r.end_t).slice(0,5),h:telNet(r),fest:festWd(x&&x[0]),abs:absOf(p.id,r.d),tel:true})}
  const o=pk=>PARK_ORDER.indexOf(pk);out.sort((a,b)=>o(a.pk)-o(b.pk)||PN(a.pid).localeCompare(PN(b.pid))||a.d.localeCompare(b.d)||a.start.localeCompare(b.start));return out}
 function renderConta(){const box=$('v-conta');if(!box)return;box.replaceChildren();const{rows,parks}=contaData();
  box.append(el('h2','',tr('co_title',{m:monthLabel(MONTH,false)})),el('p','muted',tr('co_lede')));
@@ -748,8 +759,8 @@ function renderConta(){const box=$('v-conta');if(!box)return;box.replaceChildren
  for(const x of parks){const q=document.createElement('tr');q.append(el('td','',PARKS[x.pk]),el('td','n'+(x.st!=='closed'?' hot':''),tr('co_st_'+x.st)),el('td','n',x.mc?mcTime(x.mc.closed_at):'—'),el('td','n',x.mc&&x.mc.late_edits?`${x.mc.late_edits} · ${mcTime(x.mc.last_late_at)}`:'—'),el('td','n',h(x.worked)),el('td','n',x.extra>0?h(x.extra):'—'));t.append(q)}
  wrap.append(t);box.append(wrap);
  for(const pk of PARK_ORDER){const rs=rows.filter(x=>x.pk===pk);if(!rs.length)continue;const sec=el('section','');sec.style.display='grid';sec.style.gap='6px';sec.append(el('h3','',`${PARKS[pk]} · ${tr('co_st_'+mcState(pk))}`));
-  const w2=el('div','');w2.style.overflowX='auto';const t2=tbl([tr('sh_person'),tr('ot_contract'),tr('ot_norm'),tr('co_worked'),tr('co_fest'),tr('co_counted'),tr('co_extra')]);
-  for(const{p,r,worked}of rs){const q=document.createElement('tr');q.append(el('td','',PN(p.id)),el('td','n',contractTxt(p)),el('td','n',r.norm==null?'—':h(r.norm)),el('td','n',h(worked)),el('td','n',r.festH?h(r.festH):'—'),el('td','n',h(r.hrs)),el('td','n'+(r.extra>0?' hot':''),r.extra>0?h(r.extra):'—'));t2.append(q)}
+  const w2=el('div','');w2.style.overflowX='auto';const t2=tbl([tr('sh_person'),tr('ot_contract'),tr('ot_norm'),tr('co_worked'),tr('co_tel'),tr('co_fest'),tr('co_counted'),tr('co_extra')]);
+  for(const{p,r,worked}of rs){const q=document.createElement('tr');q.append(el('td','',PN(p.id)),el('td','n',contractTxt(p)),el('td','n',r.norm==null?'—':h(r.norm)),el('td','n',h(worked)),el('td','n',r.telH?h(r.telH):'—'),el('td','n',r.festH?h(r.festH):'—'),el('td','n',h(r.hrs)),el('td','n'+(r.extra>0?' hot':''),r.extra>0?h(r.extra):'—'));t2.append(q)}
   w2.append(t2);sec.append(w2);box.append(sec)}}
 const XLSX_URL='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',XLSX_SRI='sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw';
 let _xlsxLib=null;
@@ -759,14 +770,14 @@ const dmy=s=>`${s.slice(8,10)}/${s.slice(5,7)}/${s.slice(0,4)}`;
 async function saveXlsx(){if(S.xlBusy)return;S.xlBusy=true;toast(tr('co_wait'));
  try{await loadXlsx();const{rows,parks}=contaData();const X=window.XLSX;const wb=X.utils.book_new();
   const add=(aoa,name,cols,filter)=>{const ws=X.utils.aoa_to_sheet(aoa);ws['!cols']=cols.map(w=>({wch:w}));if(filter&&aoa.length>1)ws['!autofilter']={ref:X.utils.encode_range({s:{r:0,c:0},e:{r:aoa.length-1,c:aoa[0].length-1}})};X.utils.book_append_sheet(wb,ws,name)};
-  const sum=[[tr('co_month'),tr('co_park'),tr('co_state'),tr('sh_person'),tr('ot_contract'),tr('co_wd'),tr('ot_abs'),tr('ot_norm'),tr('co_worked'),tr('co_fest'),tr('co_counted'),tr('co_extra')]];
-  for(const{pk,p,r,worked}of rows)sum.push([MONTH,PARKS[pk],tr('co_st_'+mcState(pk)),PN(p.id),contractTxt(p),r.wd==null?'':r.wd,r.abs==null?'':r2(r.abs),r.norm==null?'':r2(r.norm),r2(worked),r2(r.festH),r2(r.hrs),r2(r.extra)]);
-  const days=[[tr('co_park'),tr('sh_person'),tr('co_date'),tr('co_day'),tr('co_start'),tr('co_end'),tr('ot_hours'),tr('co_fest_day'),tr('co_abs_day')]];
-  for(const x of contaDays())days.push([PARKS[x.pk],PN(x.pid),dmy(x.d),tr('dow')[(dd(x.d).getDay()+6)%7],x.start,x.end,r2(x.h),x.fest?tr('co_yes'):'',x.abs?tr('abs_'+x.abs):'']);
+  const sum=[[tr('co_month'),tr('co_park'),tr('co_state'),tr('sh_person'),tr('ot_contract'),tr('co_wd'),tr('ot_abs'),tr('ot_norm'),tr('co_worked'),tr('co_tel'),tr('co_fest'),tr('co_counted'),tr('co_extra')]];
+  for(const{pk,p,r,worked}of rows)sum.push([MONTH,PARKS[pk],tr('co_st_'+mcState(pk)),PN(p.id),contractTxt(p),r.wd==null?'':r.wd,r.abs==null?'':r2(r.abs),r.norm==null?'':r2(r.norm),r2(worked),r2(r.telH),r2(r.festH),r2(r.hrs),r2(r.extra)]);
+  const days=[[tr('co_park'),tr('sh_person'),tr('co_date'),tr('co_day'),tr('co_kind'),tr('co_start'),tr('co_end'),tr('co_hours'),tr('co_fest_day'),tr('co_abs_day')]];
+  for(const x of contaDays())days.push([PARKS[x.pk],PN(x.pid),dmy(x.d),tr('dow')[(dd(x.d).getDay()+6)%7],tr(x.tel?'co_kind_tel':'co_kind_shift'),x.start,x.end,r2(x.h),x.fest?tr('co_yes'):'',x.abs?tr('abs_'+x.abs):'']);
   const state=[[tr('co_park'),tr('co_state'),tr('co_closed'),tr('co_by'),tr('co_late'),tr('co_last')]];
   for(const x of parks)state.push([PARKS[x.pk],tr('co_st_'+x.st),x.mc?mcTime(x.mc.closed_at):'',x.mc?(x.mc.closed_by||''):'',x.mc?x.mc.late_edits:'',x.mc&&x.mc.last_late_at?mcTime(x.mc.last_late_at):'']);
   state.push([],[tr('co_at'),mcTime(new Date().toISOString())]);
-  add(sum,tr('xs_sum'),[9,12,20,26,14,10,12,12,12,14,14,14],true);add(days,tr('xs_day'),[12,26,12,6,8,8,8,14,16],true);add(state,tr('xs_state'),[14,20,18,30,14,18],false);
+  add(sum,tr('xs_sum'),[9,12,20,26,14,10,12,12,12,12,14,14,14],true);add(days,tr('xs_day'),[12,26,12,6,10,8,8,8,14,16],true);add(state,tr('xs_state'),[14,20,18,30,14,18],false);
   X.writeFile(wb,`Horas_${MONTH}.xlsx`)}
  catch(e){console.error(e);toast(tr('t_fail'))}finally{S.xlBusy=false}}
 
