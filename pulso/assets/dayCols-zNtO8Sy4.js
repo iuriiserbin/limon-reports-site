@@ -1,0 +1,1 @@
+const c=28;function N(_,o){if(o<1)return null;const n=A=>Math.floor(((_-A)/o-2)*64)/64;if(n(200)<14.5)return null;const M=_>=1e3&&(n(268)>=28||n(200)<28),E=M?268:200,t=n(E);return{nameW:E,roomy:M,cellW:t,x0:E-2/2,band:t+2}}export{c as N,N as d};
