@@ -109,7 +109,7 @@
       (PLAN[d.park] = PLAN[d.park] || { days: [], open: {} }).days.push(o); idx[d.park + d.d] = o;
     }
     for (const p of parties) { const o = idx[p.park + p.d]; if (o) (o.plist = o.plist || []).push({ t: p.t, k: p.kids, tipo: p.tipo, av: p.av }); }
-    const PEOPLE = ppl.map(p => ({ id: p.id, park: p.park, name: { es: p.name_es, uk: p.name_uk, ru: p.name_uk }, note: { es: p.note_es, uk: p.note_uk, ru: p.note_uk }, roles: p.roles, limit: p.limit_h === null ? null : Number(p.limit_h), per: p.per, ref: p.ref === null ? null : Number(p.ref), decl: p.decl, baja: p.baja }));
+    const PEOPLE = ppl.map(p => ({ id: p.id, park: p.park, name: { es: p.name_es, uk: p.name_uk, ru: p.name_uk }, note: { es: p.note_es, uk: p.note_uk, ru: p.note_uk }, roles: p.roles, limit: p.limit_h === null ? null : Number(p.limit_h), per: p.per, ref: p.ref === null ? null : Number(p.ref), decl: p.decl, baja: p.baja, since: p.since || null }));
     // порядок: перші парки порталу як були, далі нові — за довідником (r3-4: новий парк — рядок у dim_park, не правка коду)
     const order = [...['LL3', 'LL1', 'LL2'], ...names.map(n => n.park_id), ...Object.keys(PLAN).sort()]
       .filter((k, i, a) => PLAN[k] && a.indexOf(k) === i);
@@ -211,7 +211,7 @@
       };
       setInterval(() => { if (!document.hidden) Object.keys(subs).forEach(refresh); }, POLL_MS);
       document.addEventListener('visibilitychange', () => { if (!document.hidden) Object.keys(subs).forEach(refresh); });
-      const s = document.createElement('script'); s.src = 'app.js?v=202612290125';
+      const s = document.createElement('script'); s.src = 'app.js?v=202612302145';
       s.onload = () => { $('lg-wait').hidden = true; $('portal').hidden = false; };
       document.body.append(s);
     } catch (e) {
